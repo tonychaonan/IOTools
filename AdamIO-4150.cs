@@ -294,7 +294,8 @@ namespace IOTools
                         {
                             lock (_serialLock)
                             {
-                                _serialPort.Write(msg);
+                                //_serialPort.Write(msg);
+                                SendHexCommand(msg);
                             }
 
                             string response = string.Empty;
@@ -487,7 +488,191 @@ namespace IOTools
                 _commandQueue.Enqueue(command);
             }
         }
-        #endregion
 
+        /// <summary>
+        /// 将十六进制字符串转换为字节数组
+        /// </summary>
+        /// <param name="hexString">十六进制字符串，如 "09 04 07 D0 00 01 30 0F" 或 "090407D0000130OF"</param>
+        /// <returns>字节数组</returns>
+        private byte[] HexStringToBytes(string hexString)
+        {
+            // 移除空格和其他分隔符
+            hexString = hexString.Replace(" ", "").Replace("-", "").Replace("0x", "").Replace("0X", "");
+            
+            if (hexString.Length % 2 != 0)
+            {
+                throw new ArgumentException("十六进制字符串长度必须是偶数");
+            }
+            
+            byte[] bytes = new byte[hexString.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                bytes[i] = Convert.ToByte(hexString.Substring(i * 2, 2), 16);
+            }
+            
+            return bytes;
+        }
+
+        /// <summary>
+        /// 将字节数组转换为十六进制字符串
+        /// </summary>
+        /// <param name="bytes">字节数组</param>
+        /// <returns>十六进制字符串，如 "09 04 02 00 31"</returns>
+        private string BytesToHexString(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0)
+                return string.Empty;
+            
+            return BitConverter.ToString(bytes).Replace("-", " ");
+        }
+
+        /// <summary>
+        /// 发送十六进制指令并等待响应
+        /// </summary>
+        /// <param name="hexCommand">十六进制指令字符串，如 "09 04 07 D0 00 01 30 0F"</param>
+        /// <param name="timeoutMs">超时时间（毫秒），默认3000ms</param>
+        /// <returns>响应的十六进制字符串</returns>
+        public string SendHexCommand(string hexCommand, int timeoutMs = 3000)
+        {
+            if (string.IsNullOrEmpty(hexCommand)) 
+                return string.Empty;
+            
+            try
+            {
+                byte[] commandBytes = HexStringToBytes(hexCommand);
+                byte[] responseBytes = null;
+                
+                lock (_serialLock)
+                {
+                    if (_serialPort != null && _serialPort.IsOpen)
+                    {
+                        // 清空输入输出缓冲区
+                        _serialPort.DiscardInBuffer();
+                        _serialPort.DiscardOutBuffer();
+                        
+                        // 发送命令
+                        _serialPort.Write(commandBytes, 0, commandBytes.Length);
+                        
+                        // 等待响应
+                        int waitTime = 0;
+                        int checkInterval = 50; 
+                        
+                        while (waitTime < timeoutMs)
+                        {
+                            Thread.Sleep(checkInterval);
+                            waitTime += checkInterval;
+                            
+                            int bytesToRead = _serialPort.BytesToRead;
+                            if (bytesToRead > 0)
+                            {
+                                responseBytes = new byte[bytesToRead];
+                                _serialPort.Read(responseBytes, 0, bytesToRead);
+                                break;
+                            }
+                        }
+                    }
+                }
+                
+                // 将响应转换为十六进制字符串
+                if (responseBytes != null && responseBytes.Length > 0)
+                {
+                    return BytesToHexString(responseBytes);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("发送十六进制命令失败: " + ex.Message);
+            }
+            
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// 发送十六进制字节数组
+        /// </summary>
+        /// <param name="bytes">要发送的字节数组</param>
+        /// <returns>是否发送成功</returns>
+        public bool SendHexBytes(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0)
+                return false;
+            
+            try
+            {
+                lock (_serialLock)
+                {
+                    if (_serialPort != null && _serialPort.IsOpen)
+                    {
+                        _serialPort.DiscardInBuffer();
+                        _serialPort.DiscardOutBuffer();
+                        _serialPort.Write(bytes, 0, bytes.Length);
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("发送字节数组失败: " + ex.Message);
+            }
+            
+            return false;
+        }
+
+        /// <summary>
+        /// 发送十六进制字节数组并等待响应
+        /// </summary>
+        /// <param name="bytes">要发送的字节数组</param>
+        /// <param name="timeoutMs">超时时间（毫秒）</param>
+        /// <returns>响应的字节数组</returns>
+        public byte[] SendHexBytesAndWaitResponse(byte[] bytes, int timeoutMs = 3000)
+        {
+            if (bytes == null || bytes.Length == 0)
+                return null;
+            
+            try
+            {
+                byte[] responseBytes = null;
+                
+                lock (_serialLock)
+                {
+                    if (_serialPort != null && _serialPort.IsOpen)
+                    {
+                        // 清空缓冲区
+                        _serialPort.DiscardInBuffer();
+                        _serialPort.DiscardOutBuffer();
+                        
+                        // 发送命令
+                        _serialPort.Write(bytes, 0, bytes.Length);
+                        
+                        // 等待响应
+                        int waitTime = 0;
+                        int checkInterval = 50;
+                        
+                        while (waitTime < timeoutMs)
+                        {
+                            Thread.Sleep(checkInterval);
+                            waitTime += checkInterval;
+                            
+                            int bytesToRead = _serialPort.BytesToRead;
+                            if (bytesToRead > 0)
+                            {
+                                responseBytes = new byte[bytesToRead];
+                                _serialPort.Read(responseBytes, 0, bytesToRead);
+                                break;
+                            }
+                        }
+                    }
+                }
+                
+                return responseBytes;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("发送字节数组并等待响应失败: " + ex.Message);
+                return null;
+            }
+        }
+
+        #endregion
     }
 }

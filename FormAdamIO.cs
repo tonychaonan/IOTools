@@ -156,7 +156,7 @@ namespace IOTools
             if (_adamIO.IsWorking)
             {
                 string command = textBoxCommand.Text.Trim();
-                command += "\r";
+                //command += "\r";
                 _adamIO.WriteCommand(command);
 
                 //_isNeedRefreshOUT = true;
